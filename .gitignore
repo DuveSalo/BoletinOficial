@@ -1,0 +1,13 @@
+# Configuración MCP con credenciales
+.mcp.json
+
+# Node modules
+node_modules/
+
+# Variables de entorno
+.env
+.env.*
+
+# OS
+.DS_Store
+Thumbs.db
