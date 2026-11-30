@@ -1,0 +1,327 @@
+{
+  "name": "Boletín Oficial",
+  "nodes": [
+    {
+      "parameters": {
+        "url": "https://api-restboletinoficial.buenosaires.gob.ar/obtenerBoletin/0/true",
+        "options": {}
+      },
+      "id": "n02",
+      "name": "Obtener Boletín del Día",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        464,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verificar que el boletín sea del día de hoy (hora Argentina UTC-3)\nconst data = $input.first().json;\nconst fechaBoletin = data.boletin.fecha_publicacion;\n\n// Calcular fecha actual en Argentina\nconst ahora = new Date();\nconst argOffset = -3 * 60 * 60 * 1000;\nconst ahoraArg = new Date(ahora.getTime() + argOffset + ahora.getTimezoneOffset() * 60 * 1000);\nconst dia = String(ahoraArg.getDate()).padStart(2, '0');\nconst mes = String(ahoraArg.getMonth() + 1).padStart(2, '0');\nconst anio = ahoraArg.getFullYear();\nconst fechaHoy = `${dia}/${mes}/${anio}`;\n\nif (fechaBoletin !== fechaHoy) {\n  return [{\n    json: {\n      hayBoletin: false,\n      fechaHoy: fechaHoy,\n      fechaBoletin: fechaBoletin,\n      mensaje: `No se publicó boletín hoy (${fechaHoy}). Último disponible: ${fechaBoletin}.`\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    hayBoletin: true,\n    fechaBoletin: fechaBoletin,\n    numeroBoletin: data.boletin.numero,\n    urlBoletin: data.boletin.url_boletin,\n    normas: data.normas.normas\n  }\n}];"
+      },
+      "id": "n03",
+      "name": "Validar Fecha del Boletín",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c01",
+              "leftValue": "={{ $json.hayBoletin }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "n04",
+      "name": "¿Hay boletín de hoy?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        912,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Búsqueda recursiva de DGDCIV y UERESGP en todas las normas del boletín\nconst data = $input.first().json;\nconst normasData = data.normas;\nconst codigosBuscados = ['DGDCIV', 'UERESGP'];\nconst resultados = [];\nconst seccionesTop = ['Poder Ejecutivo', 'Poder Judicial', 'Comunicados y Avisos', 'Licitaciones', 'Edictos Oficiales'];\n\nfunction buscarRecursivo(obj, seccion, tipoNorma, reparticion) {\n  seccion = seccion || '';\n  tipoNorma = tipoNorma || '';\n  reparticion = reparticion || '';\n  if (Array.isArray(obj)) {\n    obj.forEach(norma => {\n      if (norma && norma.nombre) {\n        for (const codigo of codigosBuscados) {\n          if (norma.nombre.toUpperCase().includes(codigo)) {\n            resultados.push({\n              codigo,\n              seccion,\n              tipoNorma,\n              reparticion,\n              nombre: norma.nombre,\n              sumario: norma.sumario || 'Sin sumario disponible',\n              urlNorma: norma.url_norma || '',\n              tieneAnexos: !!(norma.anexos && norma.anexos.length > 0)\n            });\n          }\n        }\n      }\n    });\n  } else if (typeof obj === 'object' && obj !== null) {\n    for (const key of Object.keys(obj)) {\n      if (!seccion && seccionesTop.includes(key)) {\n        buscarRecursivo(obj[key], key, '', '');\n      } else if (seccion && !tipoNorma) {\n        buscarRecursivo(obj[key], seccion, key, '');\n      } else if (seccion && tipoNorma && !reparticion) {\n        buscarRecursivo(obj[key], seccion, tipoNorma, key);\n      } else {\n        buscarRecursivo(obj[key], seccion, tipoNorma, reparticion);\n      }\n    }\n  }\n}\n\nbuscarRecursivo(normasData);\nconst conteo = {};\ncodigosBuscados.forEach(c => { conteo[c] = 0; });\nresultados.forEach(r => { conteo[r.codigo]++; });\n\nreturn [{\n  json: {\n    hayResultados: resultados.length > 0,\n    totalResultados: resultados.length,\n    conteoPorCodigo: conteo,\n    resultados,\n    fechaBoletin: data.fechaBoletin,\n    numeroBoletin: data.numeroBoletin,\n    urlBoletin: data.urlBoletin\n  }\n}];"
+      },
+      "id": "n05",
+      "name": "Buscar DGDCIV y UERESGP",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c02",
+              "leftValue": "={{ $json.hayResultados }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "n06",
+      "name": "¿Hay normativa relevante?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1344,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst fecha = data.fechaBoletin;\nconst total = data.totalResultados;\nconst conteo = data.conteoPorCodigo;\nconst resultados = data.resultados;\n\nconst asunto = `BOCBA ${fecha} — ${total} normativa(s) relevante(s) encontrada(s)`;\n\nlet html = `<div style=\"font-family:Arial,sans-serif;max-width:700px;margin:0 auto;\">\n  <h2 style=\"color:#2c3e50;border-bottom:2px solid #3498db;padding-bottom:10px;\">\n    Monitor Boletín Oficial CABA — ${fecha}\n  </h2>\n  <div style=\"background:#f8f9fa;padding:15px;border-radius:5px;margin-bottom:20px;\">\n    <h3 style=\"margin-top:0;color:#2c3e50;\">Resumen</h3>\n    <table style=\"border-collapse:collapse;\">\n      <tr><td style=\"padding:4px 15px 4px 0;\"><strong>DGDCIV:</strong></td><td>${conteo['DGDCIV']} norma(s)</td></tr>\n      <tr><td style=\"padding:4px 15px 4px 0;\"><strong>UERESGP:</strong></td><td>${conteo['UERESGP']} norma(s)</td></tr>\n      <tr style=\"border-top:1px solid #ddd;\"><td style=\"padding:8px 15px 4px 0;\"><strong>Total:</strong></td><td style=\"padding-top:8px;\"><strong>${total}</strong></td></tr>\n    </table>\n  </div>\n  <h3 style=\"color:#2c3e50;\">Detalle de Normativas Encontradas</h3>`;\n\nresultados.forEach(r => {\n  const color = r.codigo === 'DGDCIV' ? '#e74c3c' : '#3498db';\n  const breadcrumb = [r.seccion, r.tipoNorma, r.reparticion].filter(Boolean).join(' → ');\n  html += `\n  <div style=\"border-left:4px solid ${color};padding:12px 15px;margin-bottom:15px;background:#fdfdfd;border-radius:0 5px 5px 0;\">\n    <div style=\"font-size:0.8em;color:#7f8c8d;margin-bottom:4px;\">${breadcrumb}</div>\n    <strong style=\"color:#2c3e50;\">${r.nombre}</strong>\n    <span style=\"background:${color};color:white;font-size:0.75em;padding:2px 6px;border-radius:3px;margin-left:8px;\">${r.codigo}</span>\n    <p style=\"margin:8px 0 0;color:#555;\">${r.sumario}</p>\n    ${r.urlNorma ? '<a href=\"' + r.urlNorma + '\" style=\"font-size:0.85em;color:#3498db;\">Ver norma completa</a>' : ''}\n    ${r.tieneAnexos ? ' <span style=\"font-size:0.8em;color:#7f8c8d;\">📎 Tiene anexos</span>' : ''}\n  </div>`;\n});\n\nhtml += `\n  <div style=\"margin-top:25px;padding-top:15px;border-top:1px solid #ddd;\">\n    <a href=\"http://boletinoficial.buenosaires.gob.ar\" style=\"color:#3498db;\">Ver Boletín Oficial completo (N° ${data.numeroBoletin})</a>\n  </div>\n  <p style=\"font-size:0.75em;color:#aaa;margin-top:20px;\">Generado automáticamente por n8n — Monitor BOCBA para EXCON S.R.L.</p>\n</div>`;\n\nreturn [{ json: { asunto, html } }];"
+      },
+      "id": "n07",
+      "name": "Formatear Email con Resultados",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst fecha = data.fechaBoletin;\nconst numero = data.numeroBoletin;\n\nconst asunto = `BOCBA ${fecha} — Sin novedades para DGDCIV/UERESGP`;\n\nconst html = `<div style=\"font-family:Arial,sans-serif;max-width:700px;margin:0 auto;\">\n  <h2 style=\"color:#2c3e50;border-bottom:2px solid #27ae60;padding-bottom:10px;\">\n    Monitor Boletín Oficial CABA — ${fecha}\n  </h2>\n  <div style=\"background:#f8f9fa;padding:20px;border-radius:5px;border-left:4px solid #27ae60;\">\n    <p style=\"margin:0;font-size:1.05em;\">\n      No se encontraron publicaciones de <strong>DGDCIV</strong> ni <strong>UERESGP</strong>\n      en el Boletín Oficial N° <strong>${numero}</strong> del día ${fecha}.\n    </p>\n  </div>\n  <p style=\"margin-top:15px;\">\n    <a href=\"http://boletinoficial.buenosaires.gob.ar\" style=\"color:#3498db;\">Ver Boletín completo (N° ${numero})</a>\n  </p>\n  <p style=\"font-size:0.75em;color:#aaa;margin-top:20px;\">Generado automáticamente por n8n — Monitor BOCBA para EXCON S.R.L.</p>\n</div>`;\n\nreturn [{ json: { asunto, html } }];"
+      },
+      "id": "n09",
+      "name": "Formatear Email Sin Novedades",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "=30 10 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "n01",
+      "name": "Trigger L-V 11AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        240,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "remitente@ejemplo.com",
+        "toEmail": "destinatario@ejemplo.com",
+        "subject": "={{ $json.asunto }}",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "a2543718-22d0-4ba8-800f-ff80e9dca669",
+      "name": "Enviar Email Con Novedades",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1776,
+        64
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "TU_CREDENCIAL_SMTP",
+          "name": "SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "remitente@ejemplo.com",
+        "toEmail": "destinatario@ejemplo.com",
+        "subject": "={{ $json.asunto }}",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "21d49613-ff51-41a2-a186-7e17ff1e25b8",
+      "name": "Enviar Email Sin Novedades",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1776,
+        304
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "TU_CREDENCIAL_SMTP",
+          "name": "SMTP account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Obtener Boletín del Día": {
+      "main": [
+        [
+          {
+            "node": "Validar Fecha del Boletín",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar Fecha del Boletín": {
+      "main": [
+        [
+          {
+            "node": "¿Hay boletín de hoy?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Hay boletín de hoy?": {
+      "main": [
+        [
+          {
+            "node": "Buscar DGDCIV y UERESGP",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Buscar DGDCIV y UERESGP": {
+      "main": [
+        [
+          {
+            "node": "¿Hay normativa relevante?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Hay normativa relevante?": {
+      "main": [
+        [
+          {
+            "node": "Formatear Email con Resultados",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Formatear Email Sin Novedades",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger L-V 11AM": {
+      "main": [
+        [
+          {
+            "node": "Obtener Boletín del Día",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Formatear Email con Resultados": {
+      "main": [
+        [
+          {
+            "node": "Enviar Email Con Novedades",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Formatear Email Sin Novedades": {
+      "main": [
+        [
+          {
+            "node": "Enviar Email Sin Novedades",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "America/Argentina/Buenos_Aires",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": true
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "nodeGroups": [],
+  "tags": []
+}
